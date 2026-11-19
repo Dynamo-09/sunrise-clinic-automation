@@ -1,0 +1,249 @@
+{
+  "name": "Clinic Appointment Automation - Workflow 2 (Auto Reminder)",
+  "nodes": [
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "minutes",
+              "minutesInterval": 15
+            }
+          ]
+        }
+      },
+      "id": "node-schedule-trigger",
+      "name": "Schedule Trigger (15 Min)",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [
+        240,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "getRows",
+        "documentId": "Clinic Appointments Log",
+        "sheetName": "Bookings",
+        "filters": {
+          "filter": [
+            {
+              "column": "Status",
+              "value": "Booked"
+            },
+            {
+              "column": "Reminder_Sent",
+              "value": "No"
+            }
+          ]
+        }
+      },
+      "id": "node-get-booked-rows",
+      "name": "Get Booked Rows",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.5,
+      "position": [
+        460,
+        300
+      ],
+      "credentials": {
+        "googleSheetsOAuth2": {
+          "id": "gsheet-cred",
+          "name": "Google Sheets OAuth2 API"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "typeValidation": "strict"
+          },
+          "conditions": [
+            {
+              "id": "cond-under-75",
+              "leftValue": "={{ DateTime.fromISO($json.Start_ISO).diff($now, 'minutes').minutes }}",
+              "rightValue": 75,
+              "operator": {
+                "type": "number",
+                "operation": "lte"
+              }
+            },
+            {
+              "id": "cond-over-30",
+              "leftValue": "={{ DateTime.fromISO($json.Start_ISO).diff($now, 'minutes').minutes }}",
+              "rightValue": 30,
+              "operator": {
+                "type": "number",
+                "operation": "gt"
+              }
+            }
+          ],
+          "combinator": "and"
+        }
+      },
+      "id": "node-filter-window",
+      "name": "Within Next 75 Min",
+      "type": "n8n-nodes-base.filter",
+      "typeVersion": 2.2,
+      "position": [
+        680,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "mode": "manual",
+        "fields": {
+          "values": [
+            {
+              "name": "time_text",
+              "stringValue": "={{ DateTime.fromISO($json.Start_ISO).setZone('Asia/Kolkata').toFormat('hh:mm a') }}"
+            }
+          ]
+        },
+        "includeOtherFields": true
+      },
+      "id": "node-prep-msg",
+      "name": "Prep Message",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        900,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "sendTemplate",
+        "phoneNumberId": "your_meta_phone_number_id_here",
+        "recipientPhoneNumber": "={{ $json.Phone }}",
+        "template": "appointment_reminder",
+        "templateLanguage": "en",
+        "components": {
+          "component": [
+            {
+              "type": "body",
+              "parameters": [
+                {
+                  "type": "text",
+                  "text": "={{ $json.Patient_Name }}"
+                },
+                {
+                  "type": "text",
+                  "text": "={{ $json.time_text }}"
+                }
+              ]
+            }
+          ]
+        }
+      },
+      "id": "node-send-reminder",
+      "name": "Send Reminder Template",
+      "type": "n8n-nodes-base.whatsApp",
+      "typeVersion": 1.1,
+      "position": [
+        1120,
+        300
+      ],
+      "credentials": {
+        "whatsAppApi": {
+          "id": "wa-api-cred",
+          "name": "WhatsApp API"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "operation": "updateRow",
+        "documentId": "Clinic Appointments Log",
+        "sheetName": "Bookings",
+        "matchingColumn": "Event_ID",
+        "matchingValue": "={{ $('Prep Message').item.json.Event_ID }}",
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "Reminder_Sent": "Yes"
+          }
+        }
+      },
+      "id": "node-mark-reminder-sent",
+      "name": "Mark Reminder Sent",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.5,
+      "position": [
+        1340,
+        300
+      ],
+      "credentials": {
+        "googleSheetsOAuth2": {
+          "id": "gsheet-cred",
+          "name": "Google Sheets OAuth2 API"
+        }
+      }
+    }
+  ],
+  "connections": {
+    "Schedule Trigger (15 Min)": {
+      "main": [
+        [
+          {
+            "node": "Get Booked Rows",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Get Booked Rows": {
+      "main": [
+        [
+          {
+            "node": "Within Next 75 Min",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Within Next 75 Min": {
+      "main": [
+        [
+          {
+            "node": "Prep Message",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Prep Message": {
+      "main": [
+        [
+          {
+            "node": "Send Reminder Template",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Send Reminder Template": {
+      "main": [
+        [
+          {
+            "node": "Mark Reminder Sent",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "timezone": "Asia/Kolkata"
+  }
+}

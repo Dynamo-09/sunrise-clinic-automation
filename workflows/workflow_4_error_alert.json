@@ -1,0 +1,58 @@
+{
+  "name": "Clinic Appointment Automation - Error Alert",
+  "nodes": [
+    {
+      "parameters": {},
+      "id": "node-error-trigger",
+      "name": "Error Trigger",
+      "type": "n8n-nodes-base.errorTrigger",
+      "typeVersion": 1,
+      "position": [
+        240,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "sendTo": "owner@sunrisedental.com",
+        "subject": "=CRITICAL: Clinic Workflow Failed - {{ $json.workflow.name }}",
+        "emailType": "text",
+        "message": "=The clinic automation workflow encountered an error.\\n\\nWorkflow: {{ $json.workflow.name }}\\nExecution URL: {{ $json.execution.url }}\\nError Message: {{ $json.execution.error.message }}\\nTimestamp: {{ $now.setZone('Asia/Kolkata').toFormat('yyyy-MM-dd HH:mm:ss') }} IST",
+        "options": {
+          "appendAttribution": false
+        }
+      },
+      "id": "node-send-error-alert",
+      "name": "Send Error Email",
+      "type": "n8n-nodes-base.gmail",
+      "typeVersion": 2.1,
+      "position": [
+        460,
+        300
+      ],
+      "credentials": {
+        "gmailOAuth2": {
+          "id": "gmail-cred",
+          "name": "Gmail OAuth2 API"
+        }
+      }
+    }
+  ],
+  "connections": {
+    "Error Trigger": {
+      "main": [
+        [
+          {
+            "node": "Send Error Email",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "timezone": "Asia/Kolkata"
+  }
+}

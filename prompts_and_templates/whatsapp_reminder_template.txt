@@ -1,0 +1,20 @@
+=== META WHATSAPP UTILITY TEMPLATE CONFIGURATION ===
+
+Where to create:
+Meta Business Suite -> WhatsApp Manager -> Message Templates -> Create Template
+
+Fields:
+Category: Utility
+Name: appointment_reminder
+Language: English
+
+Body:
+Hello {{1}}, this is a reminder from <CLINIC_NAME>. Your appointment is today at {{2}}. To reschedule or cancel, please reply to this message.
+
+Sample Values for Approval:
+{{1}} = Rahul Sharma
+{{2}} = 11:20 AM
+
+Note:
+- Ensure the template name is strictly lowercase with underscores.
+- Language should match the language selected when calling the template in n8n.

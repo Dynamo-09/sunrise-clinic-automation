@@ -1,0 +1,2 @@
+Start_ISO,Date,Time,Patient_Name,Phone,Problem,Status,Event_ID,Reminder_Sent
+2026-11-20T11:20:00+05:30,20-11-2026,11:20 AM,Test Patient,919876543210,Routine Checkup,Booked,sample_event_id_123,No
