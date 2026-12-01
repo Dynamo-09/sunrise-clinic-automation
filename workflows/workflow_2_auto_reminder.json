@@ -118,7 +118,7 @@
     {
       "parameters": {
         "operation": "sendTemplate",
-        "phoneNumberId": "your_meta_phone_number_id_here",
+        "phoneNumberId": "1378537345353152",
         "recipientPhoneNumber": "={{ $json.Phone }}",
         "template": "appointment_reminder",
         "templateLanguage": "en",

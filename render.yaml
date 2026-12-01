@@ -1,0 +1,18 @@
+services:
+  - type: web
+    name: sunrise-clinic-whatsapp-bridge
+    runtime: node
+    rootDir: whatsapp-bridge
+    plan: free
+    buildCommand: npm install
+    startCommand: node server.js
+    healthCheckPath: /health
+    envVars:
+      - key: NODE_VERSION
+        value: "22"
+      - key: SUPABASE_URL
+        sync: false
+      - key: SUPABASE_KEY
+        sync: false
+      - key: N8N_WEBHOOK_URL
+        value: https://sunrise-clinic.app.n8n.cloud/webhook/clinic-whatsapp

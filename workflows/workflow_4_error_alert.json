@@ -14,7 +14,7 @@
     },
     {
       "parameters": {
-        "sendTo": "owner@sunrisedental.com",
+        "sendTo": "pratyaybanerjee2003@gmail.com",
         "subject": "=CRITICAL: Clinic Workflow Failed - {{ $json.workflow.name }}",
         "emailType": "text",
         "message": "=The clinic automation workflow encountered an error.\\n\\nWorkflow: {{ $json.workflow.name }}\\nExecution URL: {{ $json.execution.url }}\\nError Message: {{ $json.execution.error.message }}\\nTimestamp: {{ $now.setZone('Asia/Kolkata').toFormat('yyyy-MM-dd HH:mm:ss') }} IST",

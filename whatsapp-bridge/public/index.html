@@ -1,0 +1,320 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Sunrise Clinic — Local WhatsApp Bridge</title>
+  <style>
+    :root {
+      --bg: #0f172a;
+      --card: #1e293b;
+      --border: #334155;
+      --text: #f8fafc;
+      --muted: #94a3b8;
+      --accent: #22c55e;
+      --blue: #3b82f6;
+      --warn: #f59e0b;
+      --danger: #ef4444;
+    }
+    * { box-sizing: border-box; font-family: system-ui, -apple-system, Segoe UI, Roboto, sans-serif; }
+    body { margin: 0; background: var(--bg); color: var(--text); padding: 24px; }
+    .container { max-width: 1120px; margin: 0 auto; }
+    header { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 12px; margin-bottom: 24px; }
+    h1 { margin: 0; font-size: 1.5rem; }
+    .subtitle { color: var(--muted); font-size: 0.9rem; margin-top: 4px; }
+    .badge { padding: 6px 12px; border-radius: 999px; font-size: 0.85rem; font-weight: 600; display: inline-flex; align-items: center; gap: 6px; }
+    .badge.open { background: rgba(34,197,94,.18); color: #4ade80; border: 1px solid rgba(34,197,94,.4); }
+    .badge.qr, .badge.connecting { background: rgba(245,158,11,.18); color: #fbbf24; border: 1px solid rgba(245,158,11,.4); }
+    .badge.closed { background: rgba(239,68,68,.18); color: #f87171; border: 1px solid rgba(239,68,68,.4); }
+    .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(340px, 1fr)); gap: 20px; }
+    .card { background: var(--card); border: 1px solid var(--border); border-radius: 14px; padding: 20px; }
+    .card h2 { margin: 0 0 12px; font-size: 1.1rem; display: flex; justify-content: space-between; align-items: center; }
+    .qr-box { background: #fff; border-radius: 12px; padding: 14px; display: inline-block; margin: 10px 0; }
+    .qr-box img { display: block; width: 250px; height: 250px; }
+    .center { text-align: center; }
+    label { display: block; font-size: 0.85rem; color: var(--muted); margin: 12px 0 6px; }
+    input[type="text"], input[type="number"], textarea {
+      width: 100%; background: #0f172a; color: var(--text); border: 1px solid var(--border);
+      border-radius: 8px; padding: 10px 12px; font-size: 0.9rem;
+    }
+    textarea { min-height: 76px; resize: vertical; }
+    .row { display: flex; gap: 8px; align-items: center; }
+    button {
+      background: var(--blue); color: #fff; border: none; border-radius: 8px; padding: 10px 14px;
+      font-weight: 600; cursor: pointer; font-size: 0.88rem;
+    }
+    button:hover { filter: brightness(1.1); }
+    button.green { background: var(--accent); color: #052e16; }
+    button.secondary { background: #334155; color: var(--text); }
+    button.danger { background: var(--danger); }
+    button.sm { padding: 6px 10px; font-size: 0.8rem; }
+    .mono { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 0.85rem; word-break: break-all; }
+    .copy-box { background: #0f172a; border: 1px solid var(--border); border-radius: 8px; padding: 10px 12px; display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+    .hint { font-size: 0.8rem; color: var(--muted); margin-top: 6px; line-height: 1.4; }
+    .logs { background: #0f172a; border: 1px solid var(--border); border-radius: 8px; padding: 10px; max-height: 280px; overflow-y: auto; font-size: 0.82rem; }
+    .log-item { padding: 6px 4px; border-bottom: 1px solid #1e293b; }
+    .log-in { color: #38bdf8; }
+    .log-out { color: #4ade80; }
+    .log-skip { color: #94a3b8; }
+    .log-error { color: #f87171; }
+    .log-tunnel { color: #c084fc; }
+    .pill { display: inline-flex; align-items: center; gap: 8px; background: #0f172a; border: 1px solid var(--border); padding: 6px 10px; border-radius: 8px; margin: 4px 4px 0 0; font-size: 0.82rem; }
+    .switch-row { display: flex; align-items: center; gap: 10px; margin-top: 12px; }
+    .toast { position: fixed; bottom: 20px; right: 20px; background: #22c55e; color: #052e16; padding: 10px 16px; border-radius: 8px; font-weight: 600; display: none; z-index: 99; }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <header>
+      <div>
+        <h1>Sunrise Clinic — Local WhatsApp Bridge</h1>
+        <div class="subtitle">Free Forever • No Meta Developer • Editable Phone &amp; Smart Family Chat Protection</div>
+      </div>
+      <div id="statusBadge" class="badge connecting">Starting...</div>
+    </header>
+
+    <div class="grid">
+      <!-- Card 1: WhatsApp Connection -->
+      <div class="card">
+        <h2>1. Connect Clinic WhatsApp Number</h2>
+        <div id="connectedBox" style="display:none;">
+          <p>Connected Phone: <strong id="connectedPhone" style="color:#4ade80;"></strong></p>
+          <p class="hint">Any customer messaging this number with clinic keywords will receive automatic AI replies from this exact number.</p>
+          <button class="danger" onclick="logoutWhatsApp()">Switch / Disconnect Number</button>
+        </div>
+
+        <div id="qrSection" class="center">
+          <div id="qrWrapper">
+            <div class="qr-box"><img id="qrImg" src="" alt="Waiting for QR..." /></div>
+            <p class="hint">On the phone: <strong>WhatsApp &rarr; Linked Devices &rarr; Link a Device</strong> &rarr; Scan QR</p>
+          </div>
+          <div id="pairingSection" style="margin-top:16px; text-align:left; border-top:1px solid var(--border); padding-top:14px;">
+            <label>Or Link with Phone Number (8-digit code backup):</label>
+            <div class="row">
+              <input type="text" id="pairPhone" placeholder="9198XXXXXXXX (with 91 country code)" />
+              <button class="secondary" onclick="requestPairingCode()">Get Code</button>
+            </div>
+            <div id="pairCodeResult" class="mono" style="margin-top:8px; color:#4ade80; font-size:1.1rem;"></div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Card 2: Tunnel & n8n Connection -->
+      <div class="card">
+        <h2>2. Connect to Your n8n Cloud</h2>
+
+        <label>Your Bridge Send Endpoint (Current Live URL):</label>
+        <div class="copy-box">
+          <span id="sendEndpoint" class="mono">Starting Cloudflare tunnel...</span>
+          <div class="row">
+            <button class="sm secondary" onclick="copyText('sendEndpoint')">Copy</button>
+            <button class="sm secondary" onclick="restartTunnel()">Restart</button>
+          </div>
+        </div>
+        <p class="hint"><strong>Tip (Never update URL again):</strong> In n8n HTTP Request, switch URL to <strong>Expression</strong> and use <code>{{ $('Webhook').item.json.body.reply_url }}</code><br/>Method: <code>POST</code> &bull; Body JSON: <code>to</code> = <code>{{ $('Webhook').item.json.body.reply_to }}</code>, <code>text</code> = <code>{{ $json.output }}</code></p>
+
+        <label for="webhookInput">Your n8n Webhook URL (Paste from n8n Webhook node):</label>
+        <div class="row">
+          <input type="text" id="webhookInput" placeholder="https://sunrise-clinic.app.n8n.cloud/webhook/..." />
+          <button class="green" onclick="saveWebhook()">Save</button>
+        </div>
+        <div class="row" style="margin-top:10px;">
+          <button class="secondary sm" onclick="testWebhook()">Send Test Message to n8n</button>
+        </div>
+        <p class="hint">While editing in n8n, you can paste the <code>webhook-test</code> URL here. When you Publish n8n, switch to the <code>webhook</code> Production URL.</p>
+      </div>
+
+      <!-- Card 3: Option B Smart Filter -->
+      <div class="card">
+        <h2>3. Family Chat Protection (Option B)</h2>
+        <div class="switch-row">
+          <input type="checkbox" id="kwToggle" checked />
+          <label for="kwToggle" style="margin:0; color:var(--text);">Only reply when message matches clinic keywords (or active 15-min booking chat)</label>
+        </div>
+
+        <label for="keywordsInput">Clinic Keywords (comma-separated, whole-word match):</label>
+        <textarea id="keywordsInput"></textarea>
+
+        <label for="excludedInput">Always Ignore Numbers (comma-separated, e.g. close family):</label>
+        <input type="text" id="excludedInput" placeholder="e.g. 9198XXXXXXXX, 9197XXXXXXXX" />
+
+        <label for="timeoutInput">Active Booking Session Timeout (minutes):</label>
+        <input type="number" id="timeoutInput" min="1" max="120" value="15" />
+
+        <div style="margin-top:14px;">
+          <button onclick="saveFilters()">Save Filter Rules</button>
+        </div>
+        <p class="hint">Tip: If the phone owner manually types a reply on WhatsApp to someone, the AI automatically pauses for that chat!</p>
+      </div>
+
+      <!-- Card 4: Active AI Sessions & Live Logs -->
+      <div class="card">
+        <h2>
+          4. Active AI Sessions &amp; Live Logs
+          <button class="sm secondary" onclick="clearSessions()">Reset All Sessions</button>
+        </h2>
+        <div id="sessionsBox" style="margin-bottom:12px;"></div>
+        <div id="logsBox" class="logs"></div>
+      </div>
+    </div>
+  </div>
+
+  <div id="toast" class="toast">Saved!</div>
+
+  <script>
+    let initialLoaded = false;
+
+    function showToast(msg) {
+      const t = document.getElementById('toast');
+      t.textContent = msg;
+      t.style.display = 'block';
+      setTimeout(() => t.style.display = 'none', 2500);
+    }
+
+    function copyText(elId) {
+      const txt = document.getElementById(elId).textContent;
+      navigator.clipboard.writeText(txt);
+      showToast('Copied to clipboard!');
+    }
+
+    async function refreshStatus() {
+      try {
+        const res = await fetch('/api/status');
+        const data = await res.json();
+
+        const badge = document.getElementById('statusBadge');
+        badge.className = 'badge ' + data.connectionState;
+        if (data.connectionState === 'open' && data.connectedUser) {
+          badge.textContent = 'Connected: +' + data.connectedUser.phone;
+          document.getElementById('connectedBox').style.display = 'block';
+          document.getElementById('connectedPhone').textContent = '+' + data.connectedUser.phone + ' (' + data.connectedUser.name + ')';
+          document.getElementById('qrSection').style.display = 'none';
+        } else {
+          badge.textContent = data.connectionState === 'qr' ? 'Scan QR Code' : 'Connecting...';
+          document.getElementById('connectedBox').style.display = 'none';
+          document.getElementById('qrSection').style.display = 'block';
+          if (data.qrDataUrl) {
+            document.getElementById('qrImg').src = data.qrDataUrl;
+          }
+        }
+
+        const sendEl = document.getElementById('sendEndpoint');
+        if (data.tunnelUrl) {
+          sendEl.textContent = data.tunnelUrl + '/send';
+        } else {
+          sendEl.textContent = 'Waiting for Cloudflare tunnel (' + data.tunnelStatus + ')...';
+        }
+
+        if (!initialLoaded && data.config) {
+          document.getElementById('webhookInput').value = data.config.n8nWebhookUrl || '';
+          document.getElementById('kwToggle').checked = data.config.enableKeywordFilter !== false;
+          document.getElementById('keywordsInput').value = (data.config.keywords || []).join(', ');
+          document.getElementById('excludedInput').value = (data.config.excludedNumbers || []).join(', ');
+          document.getElementById('timeoutInput').value = data.config.sessionTimeoutMinutes || 15;
+          initialLoaded = true;
+        }
+
+        // Sessions
+        const sBox = document.getElementById('sessionsBox');
+        if (data.activeSessions && data.activeSessions.length > 0) {
+          sBox.innerHTML = data.activeSessions.map(s =>
+            `<span class="pill">+${s.phone} (${s.minutesLeft}m left) <button class="sm danger" onclick="clearSessions('${s.key}')">x</button></span>`
+          ).join('');
+        } else {
+          sBox.innerHTML = '<span class="hint">No active AI chats right now (normal family chats stay untouched).</span>';
+        }
+
+        // Logs
+        const lBox = document.getElementById('logsBox');
+        lBox.innerHTML = (data.logs || []).map(l =>
+          `<div class="log-item log-${l.type}">[${l.time}] <strong>${l.type.toUpperCase()}</strong>: ${escapeHtml(l.message)}</div>`
+        ).join('');
+      } catch (e) {
+        console.error(e);
+      }
+    }
+
+    function escapeHtml(str) {
+      return String(str).replace(/[&<>"']/g, m => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[m]));
+    }
+
+    async function saveWebhook() {
+      const n8nWebhookUrl = document.getElementById('webhookInput').value.trim();
+      await fetch('/api/config', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ n8nWebhookUrl })
+      });
+      showToast('n8n Webhook URL saved!');
+      refreshStatus();
+    }
+
+    async function saveFilters() {
+      const enableKeywordFilter = document.getElementById('kwToggle').checked;
+      const keywords = document.getElementById('keywordsInput').value.split(',').map(s => s.trim()).filter(Boolean);
+      const excludedNumbers = document.getElementById('excludedInput').value.split(',').map(s => s.trim()).filter(Boolean);
+      const sessionTimeoutMinutes = Number(document.getElementById('timeoutInput').value) || 15;
+      await fetch('/api/config', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ enableKeywordFilter, keywords, excludedNumbers, sessionTimeoutMinutes })
+      });
+      showToast('Filter rules updated!');
+      refreshStatus();
+    }
+
+    async function requestPairingCode() {
+      const phone = document.getElementById('pairPhone').value.trim();
+      const res = await fetch('/api/pairing-code', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ phone })
+      });
+      const data = await res.json();
+      const out = document.getElementById('pairCodeResult');
+      if (data.ok) {
+        out.textContent = 'Enter this code on WhatsApp: ' + data.code;
+      } else {
+        out.textContent = 'Error: ' + data.error;
+      }
+    }
+
+    async function logoutWhatsApp() {
+      if (!confirm('Disconnect current WhatsApp number so you can scan with a different phone?')) return;
+      await fetch('/api/logout', { method: 'POST' });
+      showToast('Logged out! Waiting for new QR...');
+      refreshStatus();
+    }
+
+    async function clearSessions(key) {
+      await fetch('/api/clear-sessions', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(key ? { key } : {})
+      });
+      showToast('Session cleared!');
+      refreshStatus();
+    }
+
+    async function testWebhook() {
+      const res = await fetch('/api/test-webhook', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' });
+      const data = await res.json();
+      if (data.ok) {
+        showToast('Sent test message to n8n!');
+      } else {
+        alert('Webhook test failed: ' + (data.error || ('HTTP ' + data.status)));
+      }
+      refreshStatus();
+    }
+
+    async function restartTunnel() {
+      await fetch('/api/restart-tunnel', { method: 'POST' });
+      showToast('Restarting Cloudflare tunnel...');
+      refreshStatus();
+    }
+
+    refreshStatus();
+    setInterval(refreshStatus, 2500);
+  </script>
+</body>
+</html>

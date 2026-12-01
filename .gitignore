@@ -1,0 +1,6 @@
+node_modules/
+config.env
+whatsapp-bridge/auth_info_baileys/
+whatsapp-bridge/bridge_config.json
+.DS_Store
+*.log

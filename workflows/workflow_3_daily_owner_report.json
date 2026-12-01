@@ -48,7 +48,7 @@
       "parameters": {
         "mode": "runOnceForAllItems",
         "language": "javaScript",
-        "jsCode": "const rows = $input.all().map(i => i.json);\nconst today = $now.toFormat('yyyy-MM-dd');\nconst tomorrow = $now.plus({ days: 1 }).toFormat('yyyy-MM-dd');\n\nconst on = (r, day) => String(r.Start_ISO || '').startsWith(day);\nconst line = r => `- ${r.Time} | ${r.Patient_Name} | ${r.Phone} | ${r.Problem}`;\n\nconst todayRows = rows.filter(r => on(r, today));\nconst booked = todayRows.filter(r => r.Status === 'Booked');\nconst cancelled = todayRows.filter(r => r.Status === 'Cancelled');\nconst upcoming = rows\n  .filter(r => on(r, tomorrow) && r.Status === 'Booked')\n  .sort((a, b) => String(a.Start_ISO).localeCompare(String(b.Start_ISO)));\n\nconst report = [\n  `Sunrise Dental Clinic - Daily Report (${$now.toFormat('dd LLL yyyy')})`,\n  '',\n  `Aaj ke din ki appointments: ${booked.length} booked, ${cancelled.length} cancelled`,\n  ...(booked.length ? booked.map(line) : ['- Koi nahi']),\n  '',\n  'Aaj ke din ki cancelled appointments:',\n  ...(cancelled.length ? cancelled.map(line) : ['- Koi nahi']),\n  '',\n  `Kal ke upcoming patients (${upcoming.length}):`,\n  ...(upcoming.length ? upcoming.map(line) : ['- Abhi koi booking nahi'])\n].join('\\n');\n\nreturn [{ json: { report } }];"
+        "jsCode": "const rows = $input.all().map(i => i.json);\nconst today = $now.toFormat('yyyy-MM-dd');\nconst tomorrow = $now.plus({ days: 1 }).toFormat('yyyy-MM-dd');\n\nconst on = (r, day) => String(r.Start_ISO || '').startsWith(day);\nconst line = r => `- ${r.Time} | ${r.Patient_Name} | ${r.Phone} | ${r.Problem}`;\n\nconst todayRows = rows.filter(r => on(r, today));\nconst booked = todayRows.filter(r => r.Status === 'Booked');\nconst cancelled = todayRows.filter(r => r.Status === 'Cancelled');\nconst upcoming = rows\n  .filter(r => on(r, tomorrow) && r.Status === 'Booked')\n  .sort((a, b) => String(a.Start_ISO).localeCompare(String(b.Start_ISO)));\n\nconst report = [\n  `Sunrise Clinic - Daily Report (${$now.toFormat('dd LLL yyyy')})`,\n  '',\n  `Aaj ke din ki appointments: ${booked.length} booked, ${cancelled.length} cancelled`,\n  ...(booked.length ? booked.map(line) : ['- Koi nahi']),\n  '',\n  'Aaj ke din ki cancelled appointments:',\n  ...(cancelled.length ? cancelled.map(line) : ['- Koi nahi']),\n  '',\n  `Kal ke upcoming patients (${upcoming.length}):`,\n  ...(upcoming.length ? upcoming.map(line) : ['- Abhi koi booking nahi'])\n].join('\\n');\n\nreturn [{ json: { report } }];"
       },
       "id": "node-build-report",
       "name": "Build Report",
@@ -61,7 +61,7 @@
     },
     {
       "parameters": {
-        "sendTo": "owner@sunrisedental.com",
+        "sendTo": "pratyaybanerjee2003@gmail.com",
         "subject": "=Daily Clinic Report - {{ $now.toFormat('dd LLL yyyy') }}",
         "emailType": "text",
         "message": "={{ $json.report }}",
