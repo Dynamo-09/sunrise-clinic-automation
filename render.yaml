@@ -14,5 +14,17 @@ services:
         sync: false
       - key: SUPABASE_KEY
         sync: false
+      - key: LLM_API_KEY
+        sync: false
+      - key: GOOGLE_SERVICE_ACCOUNT_JSON
+        sync: false
+      - key: GOOGLE_SPREADSHEET_ID
+        sync: false
+      - key: GOOGLE_CALENDAR_NAME
+        value: Sunrise Clinic Appointments
+      - key: LLM_BASE_URL
+        value: https://openrouter.ai/api/v1
+      - key: LLM_MODEL
+        value: openrouter/free
       - key: N8N_WEBHOOK_URL
         value: https://sunrise-clinic.app.n8n.cloud/webhook/clinic-whatsapp

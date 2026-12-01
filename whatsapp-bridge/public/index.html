@@ -33,7 +33,7 @@
     .qr-box img { display: block; width: 250px; height: 250px; }
     .center { text-align: center; }
     label { display: block; font-size: 0.85rem; color: var(--muted); margin: 12px 0 6px; }
-    input[type="text"], input[type="number"], textarea {
+    input[type="text"], input[type="number"], input[type="password"], select, textarea {
       width: 100%; background: #0f172a; color: var(--text); border: 1px solid var(--border);
       border-radius: 8px; padding: 10px 12px; font-size: 0.9rem;
     }
@@ -99,29 +99,69 @@
         </div>
       </div>
 
-      <!-- Card 2: Tunnel & n8n Connection -->
+      <!-- Card 2: Standalone AI, Google Calendar & Sheets -->
       <div class="card">
-        <h2>2. Connect to Your n8n Cloud</h2>
+        <h2>
+          2. Built-in AI, Calendar &amp; Sheets
+          <span id="aiModeBadge" class="badge qr" style="font-size:0.75rem; padding:4px 10px;">checking...</span>
+        </h2>
 
-        <label>Your Bridge Send Endpoint (Current Live URL):</label>
-        <div class="copy-box">
-          <span id="sendEndpoint" class="mono">Starting Cloudflare tunnel...</span>
-          <div class="row">
-            <button class="sm secondary" onclick="copyText('sendEndpoint')">Copy</button>
-            <button class="sm secondary" onclick="restartTunnel()">Restart</button>
+        <label for="aiModeSelect">Engine Mode:</label>
+        <select id="aiModeSelect">
+          <option value="auto">Auto (Use Built-in AI when keys set, else n8n)</option>
+          <option value="builtin">Built-in Free AI (Zero n8n needed)</option>
+          <option value="n8n">External n8n Webhook</option>
+        </select>
+
+        <label for="llmKeyInput">OpenRouter / LLM API Key <span id="llmKeyStatus" class="hint"></span>:</label>
+        <input type="password" id="llmKeyInput" placeholder="sk-or-v1-... (leave blank to keep saved)" />
+
+        <div class="row" style="margin-top:8px;">
+          <div style="flex:1;">
+            <label for="llmModelInput" style="margin-top:4px;">AI Model:</label>
+            <input type="text" id="llmModelInput" placeholder="openrouter/free" />
+          </div>
+          <div style="flex:1;">
+            <label for="llmBaseUrlInput" style="margin-top:4px;">Base URL:</label>
+            <input type="text" id="llmBaseUrlInput" placeholder="https://openrouter.ai/api/v1" />
           </div>
         </div>
-        <p class="hint"><strong>Tip (Never update URL again):</strong> In n8n HTTP Request, switch URL to <strong>Expression</strong> and use <code>{{ $('Webhook').item.json.body.reply_url }}</code><br/>Method: <code>POST</code> &bull; Body JSON: <code>to</code> = <code>{{ $('Webhook').item.json.body.reply_to }}</code>, <code>text</code> = <code>{{ $json.output }}</code></p>
 
-        <label for="webhookInput">Your n8n Webhook URL (Paste from n8n Webhook node):</label>
-        <div class="row">
-          <input type="text" id="webhookInput" placeholder="https://sunrise-clinic.app.n8n.cloud/webhook/..." />
-          <button class="green" onclick="saveWebhook()">Save</button>
+        <label for="calNameInput">Google Calendar Name (or ID):</label>
+        <input type="text" id="calNameInput" placeholder="Sunrise Clinic Appointments" />
+
+        <label for="sheetIdInput">Google Sheet URL or ID (Clinic Appointments Log):</label>
+        <input type="text" id="sheetIdInput" placeholder="https://docs.google.com/spreadsheets/d/..." />
+
+        <label for="saJsonInput">Google Service Account JSON <span id="saStatus" class="hint"></span>:</label>
+        <textarea id="saJsonInput" placeholder='Paste full {"type":"service_account",...} JSON (leave blank to keep saved)'></textarea>
+
+        <div class="row" style="margin-top:12px; flex-wrap:wrap;">
+          <button class="green" onclick="saveAiGoogleConfig()">Save AI &amp; Google</button>
+          <button class="secondary sm" onclick="testGoogle()">Test Google Access</button>
+          <button class="secondary sm" onclick="testAi()">Test Built-in AI</button>
         </div>
-        <div class="row" style="margin-top:10px;">
-          <button class="secondary sm" onclick="testWebhook()">Send Test Message to n8n</button>
-        </div>
-        <p class="hint">While editing in n8n, you can paste the <code>webhook-test</code> URL here. When you Publish n8n, switch to the <code>webhook</code> Production URL.</p>
+        <div id="aiTestResult" class="hint" style="margin-top:8px;"></div>
+
+        <details style="margin-top:14px; border-top:1px solid var(--border); padding-top:10px;">
+          <summary style="cursor:pointer; color:var(--muted); font-size:0.85rem;">Optional: n8n Webhook Fallback Settings</summary>
+          <label>Bridge Send Endpoint:</label>
+          <div class="copy-box">
+            <span id="sendEndpoint" class="mono">Starting...</span>
+            <div class="row">
+              <button class="sm secondary" onclick="copyText('sendEndpoint')">Copy</button>
+              <button class="sm secondary" onclick="restartTunnel()">Restart</button>
+            </div>
+          </div>
+          <label for="webhookInput">n8n Webhook URL:</label>
+          <div class="row">
+            <input type="text" id="webhookInput" placeholder="https://sunrise-clinic.app.n8n.cloud/webhook/..." />
+            <button class="secondary" onclick="saveWebhook()">Save</button>
+          </div>
+          <div class="row" style="margin-top:8px;">
+            <button class="secondary sm" onclick="testWebhook()">Send Test to n8n</button>
+          </div>
+        </details>
       </div>
 
       <!-- Card 3: Option B Smart Filter -->
@@ -205,7 +245,21 @@
           sendEl.textContent = 'Waiting for Cloudflare tunnel (' + data.tunnelStatus + ')...';
         }
 
+        if (data.config) {
+          const modeBadge = document.getElementById('aiModeBadge');
+          const active = data.config.activeAiMode || 'n8n';
+          modeBadge.textContent = active === 'builtin' ? 'Built-in AI Active' : 'n8n Mode';
+          modeBadge.className = 'badge ' + (active === 'builtin' ? 'open' : 'qr');
+          document.getElementById('llmKeyStatus').textContent = data.config.hasLlmApiKey ? '(Saved ✓)' : '(Not set)';
+          document.getElementById('saStatus').textContent = data.config.hasGoogleServiceAccount ? '(Saved ✓)' : '(Not set)';
+        }
+
         if (!initialLoaded && data.config) {
+          document.getElementById('aiModeSelect').value = data.config.aiMode || 'auto';
+          document.getElementById('llmModelInput').value = data.config.llmModel || 'openrouter/free';
+          document.getElementById('llmBaseUrlInput').value = data.config.llmBaseUrl || 'https://openrouter.ai/api/v1';
+          document.getElementById('calNameInput').value = data.config.googleCalendarName || 'Sunrise Clinic Appointments';
+          document.getElementById('sheetIdInput').value = data.config.googleSpreadsheetId || '';
           document.getElementById('webhookInput').value = data.config.n8nWebhookUrl || '';
           document.getElementById('kwToggle').checked = data.config.enableKeywordFilter !== false;
           document.getElementById('keywordsInput').value = (data.config.keywords || []).join(', ');
@@ -236,6 +290,60 @@
 
     function escapeHtml(str) {
       return String(str).replace(/[&<>"']/g, m => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[m]));
+    }
+
+    async function saveAiGoogleConfig() {
+      const payload = {
+        aiMode: document.getElementById('aiModeSelect').value,
+        llmModel: document.getElementById('llmModelInput').value.trim(),
+        llmBaseUrl: document.getElementById('llmBaseUrlInput').value.trim(),
+        googleCalendarName: document.getElementById('calNameInput').value.trim(),
+        googleSpreadsheetId: document.getElementById('sheetIdInput').value.trim(),
+      };
+      const llmKey = document.getElementById('llmKeyInput').value.trim();
+      const saJson = document.getElementById('saJsonInput').value.trim();
+      if (llmKey) payload.llmApiKey = llmKey;
+      if (saJson) payload.googleServiceAccountJson = saJson;
+
+      await fetch('/api/config', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload)
+      });
+      document.getElementById('llmKeyInput').value = '';
+      document.getElementById('saJsonInput').value = '';
+      showToast('AI & Google settings saved!');
+      refreshStatus();
+    }
+
+    async function testGoogle() {
+      const out = document.getElementById('aiTestResult');
+      out.textContent = 'Testing Google Calendar & Sheets...';
+      const res = await fetch('/api/test-google', { method: 'POST' });
+      const data = await res.json();
+      if (data.ok) {
+        out.style.color = '#4ade80';
+        out.textContent = `Google OK! Calendar connected (${data.todayEventsCount} events today), Bookings sheet connected.`;
+      } else {
+        out.style.color = '#f87171';
+        out.textContent = 'Google Error: ' + data.error;
+      }
+      refreshStatus();
+    }
+
+    async function testAi() {
+      const out = document.getElementById('aiTestResult');
+      out.textContent = 'Running Built-in AI test...';
+      const res = await fetch('/api/test-ai', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' });
+      const data = await res.json();
+      if (data.ok) {
+        out.style.color = '#4ade80';
+        out.textContent = 'AI Reply OK: ' + data.reply.slice(0, 140);
+      } else {
+        out.style.color = '#f87171';
+        out.textContent = 'AI Error: ' + data.error;
+      }
+      refreshStatus();
     }
 
     async function saveWebhook() {

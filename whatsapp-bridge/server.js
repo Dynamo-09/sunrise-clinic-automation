@@ -20,6 +20,8 @@ import {
   deleteByPrefix,
   heartbeatIfDue,
 } from "./supabase_store.js";
+import { runBuiltInAiAgent, clearAiMemory } from "./ai_agent.js";
+import { getDayEvents, findMyBooking } from "./google_workspace.js";
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -34,6 +36,14 @@ const CLOUDFLARED_PATHS = [
 ];
 
 const DEFAULT_CONFIG = {
+  aiMode: "auto", // auto | builtin | n8n
+  llmBaseUrl: process.env.LLM_BASE_URL || "https://openrouter.ai/api/v1",
+  llmModel: process.env.LLM_MODEL || "openrouter/free",
+  llmApiKey: "",
+  googleCalendarName: process.env.GOOGLE_CALENDAR_NAME || "Sunrise Clinic Appointments",
+  googleSpreadsheetId: process.env.GOOGLE_SPREADSHEET_ID || "",
+  googleSheetTab: "Bookings",
+  googleServiceAccountJson: "",
   n8nWebhookUrl: process.env.N8N_WEBHOOK_URL || "",
   bridgeSecret: crypto.randomBytes(16).toString("hex"),
   requireSecretOnSend: false,
@@ -92,6 +102,72 @@ function saveConfig(newCfg) {
   fs.writeFileSync(CONFIG_PATH, JSON.stringify(config, null, 2), "utf8");
   pushConfig(config).catch((err) => addLog("error", `Supabase config sync error: ${err.message}`));
   return config;
+}
+
+function getEffectiveLlmConfig() {
+  return {
+    baseUrl: config.llmBaseUrl || process.env.LLM_BASE_URL || "https://openrouter.ai/api/v1",
+    model: config.llmModel || process.env.LLM_MODEL || "openrouter/free",
+    apiKey: process.env.LLM_API_KEY || config.llmApiKey || "",
+  };
+}
+
+function getEffectiveGoogleCtx() {
+  return {
+    serviceAccountJson: process.env.GOOGLE_SERVICE_ACCOUNT_JSON || config.googleServiceAccountJson || "",
+    calendarNameOrId: config.googleCalendarName || process.env.GOOGLE_CALENDAR_NAME || "Sunrise Clinic Appointments",
+    spreadsheetId: config.googleSpreadsheetId || process.env.GOOGLE_SPREADSHEET_ID || "",
+    sheetTabName: config.googleSheetTab || "Bookings",
+  };
+}
+
+function resolveActiveAiMode() {
+  const mode = config.aiMode || "auto";
+  const llm = getEffectiveLlmConfig();
+  const g = getEffectiveGoogleCtx();
+  const builtinReady = Boolean(llm.apiKey && g.serviceAccountJson && g.spreadsheetId);
+  if (mode === "builtin") return "builtin";
+  if (mode === "n8n") return "n8n";
+  return builtinReady ? "builtin" : "n8n";
+}
+
+function sanitizeConfigForClient() {
+  const llm = getEffectiveLlmConfig();
+  const g = getEffectiveGoogleCtx();
+  return {
+    aiMode: config.aiMode || "auto",
+    activeAiMode: resolveActiveAiMode(),
+    llmBaseUrl: llm.baseUrl,
+    llmModel: llm.model,
+    hasLlmApiKey: Boolean(llm.apiKey),
+    googleCalendarName: g.calendarNameOrId,
+    googleSpreadsheetId: g.spreadsheetId,
+    googleSheetTab: g.sheetTabName,
+    hasGoogleServiceAccount: Boolean(g.serviceAccountJson),
+    n8nWebhookUrl: config.n8nWebhookUrl || "",
+    enableKeywordFilter: config.enableKeywordFilter !== false,
+    keywords: config.keywords || [],
+    excludedNumbers: config.excludedNumbers || [],
+    stopPhrases: config.stopPhrases || [],
+    sessionTimeoutMinutes: config.sessionTimeoutMinutes || 15,
+    requireSecretOnSend: Boolean(config.requireSecretOnSend),
+  };
+}
+
+async function sendWhatsAppReply(targetJid, text) {
+  if (!sock || connectionState !== "open") {
+    throw new Error(`WhatsApp is not connected (state: ${connectionState}).`);
+  }
+  const sent = await sock.sendMessage(targetJid, { text });
+  if (sent?.key?.id) {
+    bridgeSentMessageIds.add(sent.key.id);
+    if (bridgeSentMessageIds.size > 500) {
+      const first = bridgeSentMessageIds.values().next().value;
+      bridgeSentMessageIds.delete(first);
+    }
+  }
+  addLog("out", `Sent to ${cleanPhoneFromJid(targetJid)}: ${text.slice(0, 90)}`);
+  return sent;
 }
 
 let config = loadConfig();
@@ -350,6 +426,7 @@ async function connectWhatsApp() {
           if (!bridgeSentMessageIds.has(msg.key.id)) {
             if (activeSessions.has(chatKey)) {
               activeSessions.delete(chatKey);
+              clearAiMemory(chatKey);
               addLog(
                 "skip",
                 `Manual reply detected from phone to ${chatKey} — paused AI session for this chat.`
@@ -368,6 +445,7 @@ async function connectWhatsApp() {
         // Stop phrase check
         if (isStopPhrase(text)) {
           activeSessions.delete(chatKey);
+          clearAiMemory(chatKey);
           addLog("skip", `Stop phrase from ${phone} — AI session ended.`);
           continue;
         }
@@ -402,6 +480,23 @@ async function connectWhatsApp() {
         }
 
         addLog("in", `From ${phone} (${msg.pushName || "Patient"}) [${matchedReason}]: ${text}`);
+
+        if (resolveActiveAiMode() === "builtin") {
+          try {
+            const replyText = await runBuiltInAiAgent({
+              chatKey,
+              patientPhone: phone,
+              userMessage: text,
+              llmConfig: getEffectiveLlmConfig(),
+              googleCtx: getEffectiveGoogleCtx(),
+              logFn: addLog,
+            });
+            await sendWhatsAppReply(remoteJid, replyText);
+          } catch (aiErr) {
+            addLog("error", `Built-in AI error: ${aiErr.message}`);
+          }
+          continue;
+        }
 
         // Ensure tunnel URL is ready before forwarding so n8n never gets an empty reply_url
         if (!tunnelUrl) {
@@ -528,7 +623,7 @@ app.get("/api/status", (req, res) => {
     qrDataUrl: latestQrDataUrl,
     tunnelUrl,
     tunnelStatus,
-    config,
+    config: sanitizeConfigForClient(),
     activeSessions: Array.from(activeSessions.entries()).map(([key, v]) => ({
       key,
       ...v,
@@ -540,6 +635,14 @@ app.get("/api/status", (req, res) => {
 
 app.post("/api/config", (req, res) => {
   const {
+    aiMode,
+    llmBaseUrl,
+    llmModel,
+    llmApiKey,
+    googleCalendarName,
+    googleSpreadsheetId,
+    googleSheetTab,
+    googleServiceAccountJson,
     n8nWebhookUrl,
     enableKeywordFilter,
     keywords,
@@ -550,6 +653,22 @@ app.post("/api/config", (req, res) => {
   } = req.body || {};
 
   const updates = {};
+  if (["auto", "builtin", "n8n"].includes(aiMode)) updates.aiMode = aiMode;
+  if (typeof llmBaseUrl === "string" && llmBaseUrl.trim()) updates.llmBaseUrl = llmBaseUrl.trim();
+  if (typeof llmModel === "string" && llmModel.trim()) updates.llmModel = llmModel.trim();
+  if (typeof llmApiKey === "string" && llmApiKey.trim()) updates.llmApiKey = llmApiKey.trim();
+  if (typeof googleCalendarName === "string" && googleCalendarName.trim()) {
+    updates.googleCalendarName = googleCalendarName.trim();
+  }
+  if (typeof googleSpreadsheetId === "string") {
+    updates.googleSpreadsheetId = googleSpreadsheetId.trim();
+  }
+  if (typeof googleSheetTab === "string" && googleSheetTab.trim()) {
+    updates.googleSheetTab = googleSheetTab.trim();
+  }
+  if (typeof googleServiceAccountJson === "string" && googleServiceAccountJson.trim()) {
+    updates.googleServiceAccountJson = googleServiceAccountJson.trim();
+  }
   if (typeof n8nWebhookUrl === "string") updates.n8nWebhookUrl = n8nWebhookUrl.trim();
   if (typeof enableKeywordFilter === "boolean") updates.enableKeywordFilter = enableKeywordFilter;
   if (typeof requireSecretOnSend === "boolean") updates.requireSecretOnSend = requireSecretOnSend;
@@ -566,9 +685,9 @@ app.post("/api/config", (req, res) => {
     updates.sessionTimeoutMinutes = Math.max(1, Number(sessionTimeoutMinutes) || 15);
   }
 
-  const saved = saveConfig(updates);
-  addLog("info", "Bridge settings saved.");
-  res.json({ ok: true, config: saved });
+  saveConfig(updates);
+  addLog("info", `Bridge settings saved (mode: ${resolveActiveAiMode()}).`);
+  res.json({ ok: true, config: sanitizeConfigForClient() });
 });
 
 app.post("/api/pairing-code", async (req, res) => {
@@ -613,12 +732,54 @@ app.post("/api/clear-sessions", (req, res) => {
   const key = req.body?.key;
   if (key) {
     activeSessions.delete(key);
+    clearAiMemory(key);
     addLog("info", `Cleared AI chat session for ${key}`);
   } else {
     activeSessions.clear();
+    clearAiMemory();
     addLog("info", "Cleared all active AI chat sessions");
   }
   res.json({ ok: true });
+});
+
+app.post("/api/test-google", async (req, res) => {
+  try {
+    const g = getEffectiveGoogleCtx();
+    const today = new Date().toISOString().slice(0, 10);
+    const cal = await getDayEvents(g, {
+      day_start: `${today}T00:00:00+05:30`,
+      day_end: `${today}T23:59:59+05:30`,
+    });
+    const sheet = await findMyBooking(g, { phone: "918334956021" });
+    addLog("info", `Google test OK: calendar=${cal.calendarId}, sheet rows checked.`);
+    res.json({
+      ok: true,
+      calendarId: cal.calendarId,
+      todayEventsCount: cal.count,
+      bookingsForTestNumber: sheet.bookings.length,
+    });
+  } catch (err) {
+    addLog("error", `Google test failed: ${err.message}`);
+    res.status(400).json({ ok: false, error: err.message });
+  }
+});
+
+app.post("/api/test-ai", async (req, res) => {
+  try {
+    const reply = await runBuiltInAiAgent({
+      chatKey: "dashboard-test",
+      patientPhone: "918334956021",
+      userMessage: req.body?.text || "Hi, mujhe doctor se appointment chahiye",
+      llmConfig: getEffectiveLlmConfig(),
+      googleCtx: getEffectiveGoogleCtx(),
+      logFn: addLog,
+    });
+    clearAiMemory("dashboard-test");
+    res.json({ ok: true, reply });
+  } catch (err) {
+    addLog("error", `Built-in AI test failed: ${err.message}`);
+    res.status(400).json({ ok: false, error: err.message });
+  }
 });
 
 app.post("/api/restart-tunnel", (req, res) => {
@@ -669,15 +830,7 @@ async function handleSendMessage(req, res) {
   }
 
   try {
-    const sent = await sock.sendMessage(targetJid, { text });
-    if (sent?.key?.id) {
-      bridgeSentMessageIds.add(sent.key.id);
-      if (bridgeSentMessageIds.size > 500) {
-        const first = bridgeSentMessageIds.values().next().value;
-        bridgeSentMessageIds.delete(first);
-      }
-    }
-    addLog("out", `Sent to ${cleanPhoneFromJid(targetJid)}: ${text.slice(0, 90)}`);
+    const sent = await sendWhatsAppReply(targetJid, text);
     res.json({
       ok: true,
       to: targetJid,
